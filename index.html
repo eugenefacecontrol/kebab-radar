@@ -1,16 +1,213 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111827" />
-    <meta name="description" content="Kebab Radar — каталог и рейтинг кебабов в Польше" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <title>Kebab Radar</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kebab Radar v2</title>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Kebab Radar v2 — каталог кебабов, карта, рейтинги и пользовательские добавления." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E%F0%9F%A5%99%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">PWA / web / mobile-ready</p>
+        <h1>Kebab Radar <span>v2</span></h1>
+      </div>
+      <button id="installBtn" class="secondary-btn hidden">Установить</button>
+    </header>
+
+    <section class="hero card">
+      <div>
+        <h2>Найди лучший кебаб рядом или добавь свой</h2>
+        <p>
+          Версия v2 уже умеет: карту, фильтры, поиск, избранное, пользовательское добавление,
+          локальную модерацию и подготовку под Supabase.
+        </p>
+      </div>
+      <div class="hero-stats">
+        <div class="stat"><strong id="placesCount">0</strong><span>точек</span></div>
+        <div class="stat"><strong id="citiesCount">0</strong><span>городов</span></div>
+        <div class="stat"><strong id="userAddsCount">0</strong><span>добавлено пользователями</span></div>
+      </div>
+    </section>
+
+    <section class="controls card">
+      <div class="search-wrap">
+        <input id="searchInput" type="search" placeholder="Поиск: название, город, теги..." />
+      </div>
+      <div class="filters-grid">
+        <select id="cityFilter"></select>
+        <select id="priceFilter">
+          <option value="all">Любая цена</option>
+          <option value="cheap">До 20 zł</option>
+          <option value="mid">20–30 zł</option>
+          <option value="high">30+ zł</option>
+        </select>
+        <select id="sortBy">
+          <option value="score-desc">Сначала лучшие</option>
+          <option value="reviews-desc">Больше отзывов</option>
+          <option value="price-asc">Сначала дешевле</option>
+          <option value="price-desc">Сначала дороже</option>
+          <option value="name-asc">По алфавиту</option>
+        </select>
+        <label class="checkbox-pill"><input type="checkbox" id="openLateFilter" /> После 23:00</label>
+        <label class="checkbox-pill"><input type="checkbox" id="veganFilter" /> Есть vegan</label>
+        <label class="checkbox-pill"><input type="checkbox" id="ownMeatFilter" /> Собственное мясо</label>
+      </div>
+    </section>
+
+    <nav class="tabs card">
+      <button class="tab active" data-tab="list">Список</button>
+      <button class="tab" data-tab="map">Карта</button>
+      <button class="tab" data-tab="submit">Добавить кебаб</button>
+      <button class="tab" data-tab="roadmap">Roadmap</button>
+    </nav>
+
+    <main>
+      <section id="tab-list" class="tab-panel active">
+        <div id="featuredStrip" class="featured-strip"></div>
+        <div id="placesList" class="places-list"></div>
+      </section>
+
+      <section id="tab-map" class="tab-panel">
+        <div class="card map-toolbar">
+          <button id="geolocateBtn" class="primary-btn">Показать меня</button>
+          <p class="muted">Карта работает без бэкенда. Для production можно подключить Supabase + moderation.</p>
+        </div>
+        <div id="map"></div>
+      </section>
+
+      <section id="tab-submit" class="tab-panel">
+        <div class="submit-layout">
+          <form id="submitForm" class="card form-card">
+            <h3>Предложить новый кебаб</h3>
+            <div class="form-grid">
+              <label>
+                <span>Название</span>
+                <input required name="name" placeholder="Например, Kebab u Yauheniego" />
+              </label>
+              <label>
+                <span>Город</span>
+                <input required name="city" placeholder="Kraków" />
+              </label>
+              <label>
+                <span>Район</span>
+                <input name="district" placeholder="Kazimierz" />
+              </label>
+              <label>
+                <span>Средняя цена (zł)</span>
+                <input required name="price" type="number" min="1" step="1" placeholder="25" />
+              </label>
+              <label>
+                <span>Широта</span>
+                <input required name="lat" type="number" step="0.000001" placeholder="50.061947" />
+              </label>
+              <label>
+                <span>Долгота</span>
+                <input required name="lng" type="number" step="0.000001" placeholder="19.936856" />
+              </label>
+              <label>
+                <span>Закрывается в</span>
+                <input name="openUntil" placeholder="02:00" />
+              </label>
+              <label>
+                <span>Теги</span>
+                <input name="tags" placeholder="durum, kraft, ostry" />
+              </label>
+              <label class="toggle"><input type="checkbox" name="vegan" /><span>Есть vegan</span></label>
+              <label class="toggle"><input type="checkbox" name="ownMeat" /><span>Собственное мясо</span></label>
+              <label class="toggle"><input type="checkbox" name="delivery" /><span>Есть доставка</span></label>
+              <label class="toggle"><input type="checkbox" name="is24h" /><span>24/7</span></label>
+            </div>
+            <label>
+              <span>Комментарий</span>
+              <textarea name="notes" rows="4" placeholder="Почему это место стоит добавить"></textarea>
+            </label>
+            <div class="form-actions">
+              <button class="primary-btn" type="submit">Добавить в очередь модерации</button>
+              <button class="secondary-btn" type="reset">Очистить</button>
+            </div>
+          </form>
+
+          <div class="card moderation-card">
+            <div class="moderation-header">
+              <h3>Очередь модерации</h3>
+              <button id="approveAllBtn" class="secondary-btn">Одобрить все</button>
+            </div>
+            <p class="muted">В этом MVP новые точки сначала идут в pending. Так ты можешь валидировать данные до публикации.</p>
+            <div id="moderationQueue" class="moderation-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-roadmap" class="tab-panel">
+        <div class="card roadmap-card">
+          <h3>Что уже сделано в v2</h3>
+          <ul>
+            <li>Один web/PWA интерфейс для браузера и телефона</li>
+            <li>Каталог + карта + избранное</li>
+            <li>Пользовательское добавление с очередью модерации</li>
+            <li>Подготовка под Supabase</li>
+            <li>Экспорт/импорт локальных данных JSON</li>
+          </ul>
+          <h3>Что делать в v3</h3>
+          <ul>
+            <li>Supabase auth и реальные таблицы</li>
+            <li>Фото, отзывы, антиспам</li>
+            <li>Топы по городам и Kebab Score</li>
+            <li>Push-уведомления и гео-фильтры</li>
+            <li>Нативная обертка через Capacitor</li>
+          </ul>
+          <div class="export-actions">
+            <button id="exportBtn" class="primary-btn">Экспортировать JSON</button>
+            <label class="secondary-btn file-label">
+              Импортировать JSON
+              <input id="importInput" type="file" accept="application/json" hidden />
+            </label>
+          </div>
+        </div>
+        <div class="card config-card">
+          <h3>Supabase hook</h3>
+          <p class="muted">Когда будешь готов к реальному бэкенду, открой <code>app.js</code> и вставь URL + anon key в <code>SUPABASE_CONFIG</code>. Тогда можно переключить чтение/запись с localStorage на облако.</p>
+          <pre>Tables:
+places
+reviews
+favorites
+submission_queue</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <template id="placeCardTemplate">
+    <article class="card place-card">
+      <div class="place-top">
+        <div>
+          <div class="badge-row"></div>
+          <h3 class="place-name"></h3>
+          <p class="place-meta"></p>
+        </div>
+        <button class="favorite-btn" title="Добавить в избранное">♡</button>
+      </div>
+      <div class="score-row">
+        <div class="score-pill">Score <strong class="score-value"></strong></div>
+        <div class="reviews-pill"><span class="reviews-value"></span> отзывов</div>
+        <div class="price-pill"></div>
+      </div>
+      <p class="place-description"></p>
+      <div class="tag-row"></div>
+      <div class="card-actions">
+        <button class="secondary-btn show-on-map-btn">Показать на карте</button>
+      </div>
+    </article>
+  </template>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="app.js" type="module"></script>
+</body>
 </html>
